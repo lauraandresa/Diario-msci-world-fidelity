@@ -37,15 +37,23 @@
   .mark{ display:flex; align-items:center; gap:8px; color:var(--faint); font-size:11px; letter-spacing:.14em; text-transform:uppercase; }
   .mark .dot{ width:6px; height:6px; border-radius:50%; background:var(--amber); box-shadow:0 0 6px var(--amber); }
 
-  select#assetSelect{
-    appearance:none; -webkit-appearance:none;
-    background:var(--bg-elev); color:var(--text);
-    border:1px solid var(--line); border-radius:8px;
-    padding:9px 30px 9px 12px; font-size:12.5px; font-family:'Inter';
-    margin:12px 18px 0; width:calc(100% - 36px);
-    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M0 0l5 6 5-6z' fill='%238A8F98'/></svg>");
-    background-repeat:no-repeat; background-position:right 12px center;
+  .asset-tabs{ display:flex; gap:6px; margin:14px 18px 0; }
+  .asset-tab{
+    flex:1; text-align:center; font-size:13px; font-weight:600; color:var(--muted);
+    padding:10px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg-elev);
+    cursor:pointer; white-space:nowrap;
   }
+  .asset-tab.active{ color:var(--amber); border-color:var(--amber); background:rgba(232,163,61,.08); }
+
+  .period-change{
+    margin:16px 18px 0; padding:12px 14px; border:1px solid var(--line); border-radius:8px;
+    background:var(--bg-elev); display:flex; justify-content:space-between; align-items:center; gap:10px;
+  }
+  .period-change .pc-label{ font-size:11px; color:var(--faint); letter-spacing:.08em; text-transform:uppercase; }
+  .period-change .pc-values{ font-size:14px; text-align:right; }
+  .period-change .pc-values b{ font-size:16px; margin-right:8px; }
+  .period-change.up .pc-values{ color:var(--green); }
+  .period-change.down .pc-values{ color:var(--red); }
 
   /* ---- price header ---- */
   header{ padding:18px 18px 0; }
@@ -122,7 +130,7 @@
   <div class="mark"><span class="dot"></span> Ledger · seguimiento diario</div>
 </div>
 
-<select id="assetSelect" style="display:none"></select>
+<div class="asset-tabs" id="assetTabs"></div>
 
 <header>
   <div class="isin mono" id="assetIsin">-</div>
@@ -141,7 +149,7 @@
 <div class="streak-label"><span id="streakFrom"></span><span>últimos días</span><span id="streakTo">hoy</span></div>
 
 <div class="tabs" id="tabs">
-  <div class="tab" data-range="5d">5D</div>
+  <div class="tab" data-range="1w">1W</div>
   <div class="tab active" data-range="1mo">1M</div>
   <div class="tab" data-range="6mo">6M</div>
   <div class="tab" data-range="ytd">YTD</div>
@@ -156,8 +164,10 @@
   <div class="hover-box" id="hoverBox"></div>
 </div>
 
+<div class="period-change" id="periodChange" style="display:none"></div>
+
 <div class="stats" id="stats" style="display:none">
-  <div class="stat"><b>Apertura periodo</b><span id="sOpen">-</span></div>
+  <div class="stat"><b>Valor de partida</b><span id="sOpen">-</span></div>
   <div class="stat"><b>Cierre anterior</b><span id="sPrev">-</span></div>
   <div class="stat"><b>Máximo periodo</b><span id="sHigh">-</span></div>
   <div class="stat"><b>Mínimo periodo</b><span id="sLow">-</span></div>
@@ -170,38 +180,45 @@
 </div>
 
 <div class="note">
-  <b>Cómo funciona:</b> estos son fondos de inversión, no ETFs — solo tienen <b>un valor liquidativo al día</b>, calculado tras el cierre. GitHub actualiza estos datos automáticamente 1-2 veces cada tarde (L-V) mediante una tarea programada.
+  <b>Cómo funciona:</b> los fondos (MSCI World, S&amp;P 500) solo tienen <b>un valor liquidativo al día</b>, calculado tras el cierre. El ETF (BUG) sí cotiza durante el día en bolsa, pero esta app solo guarda su cierre diario. GitHub actualiza estos datos automáticamente 1-2 veces cada tarde (L-V) mediante una tarea programada; tu móvil solo lee ese archivo, nunca llama directamente a Yahoo. Fuente: Yahoo Finance.
 </div>
 
 <script>
 const ASSETS = [
-  { id:'msci_eur', name:'Fidelity MSCI World Index Fund', sub:'P-Acc EUR', isin:'IE00BYX5NX33' },
+  { id:'msci_eur',  short:'MSCI World', kind:'fund', name:'Fidelity MSCI World Index Fund',   sub:'P-Acc EUR (sin cobertura)',        isin:'IE00BYX5NX33' },
+  { id:'sp500_eur', short:'S&P 500',    kind:'fund', name:'Fidelity S&P 500 Index Fund',      sub:'P-Acc EUR',                        isin:'IE00BYX5MX67' },
+  { id:'bug_eur',   short:'BUG',        kind:'etf',  name:'Global X Cybersecurity UCITS ETF', sub:'USD Acc · cotiza en EUR (Xetra)',  isin:'IE00BMH5Y871' },
 ];
 
 let currentAsset = ASSETS.find(a=>a.id===localStorage.getItem('ledger_asset')) || ASSETS[0];
 let currentRange = "1mo";
-const dataCache = {}; // id -> full parsed json
+let loadSeq = 0;
+const dataCache = {}; // id -> json completo
 
-const sel = document.getElementById('assetSelect');
-ASSETS.forEach(a=>{
-  const opt = document.createElement('option');
-  opt.value = a.id;
-  opt.textContent = `${a.name} — ${a.sub}`;
-  sel.appendChild(opt);
-});
-sel.value = currentAsset.id;
-sel.addEventListener('change', ()=>{
-  currentAsset = ASSETS.find(a=>a.id===sel.value);
-  localStorage.setItem('ledger_asset', currentAsset.id);
-  load(currentRange, true);
-});
+function renderAssetTabs(){
+  const el = document.getElementById('assetTabs');
+  el.innerHTML = '';
+  ASSETS.forEach(a=>{
+    const b = document.createElement('div');
+    b.className = 'asset-tab' + (a.id === currentAsset.id ? ' active' : '');
+    b.textContent = a.short;
+    b.addEventListener('click', ()=>{
+      currentAsset = a;
+      localStorage.setItem('ledger_asset', a.id);
+      renderAssetTabs();
+      load(currentRange);
+    });
+    el.appendChild(b);
+  });
+}
+renderAssetTabs();
 
 function fmtNumber(n, decimals=2){
   return n.toLocaleString('es-ES', {minimumFractionDigits:decimals, maximumFractionDigits:decimals});
 }
 function fmtDate(ts, range){
   const d = new Date(ts*1000);
-  if(range === "5d") return d.toLocaleDateString('es-ES', {weekday:'short', day:'numeric'});
+  if(range === "1w") return d.toLocaleDateString('es-ES', {weekday:'short', day:'numeric'});
   if(["1mo","6mo","ytd"].includes(range)) return d.toLocaleDateString('es-ES', {day:'numeric', month:'short'});
   return d.toLocaleDateString('es-ES', {month:'short', year:'numeric'});
 }
@@ -223,19 +240,48 @@ async function fetchAssetData(id){
   return json;
 }
 
-function filterRange(points, range){
-  if(range === 'max' || points.length === 0) return points;
-  const lastTs = points[points.length-1].t;
-  const lastDate = new Date(lastTs*1000);
-  if(range === '5d') return points.slice(-6);
-  let cutoff = new Date(lastDate);
-  if(range === '1mo') cutoff.setMonth(cutoff.getMonth()-1);
+function rangeCutoff(points, range){
+  const last = new Date(points[points.length-1].t*1000);
+  let cutoff = new Date(last);
+  if(range === '1w') cutoff.setDate(cutoff.getDate()-7);
+  else if(range === '1mo') cutoff.setMonth(cutoff.getMonth()-1);
   else if(range === '6mo') cutoff.setMonth(cutoff.getMonth()-6);
-  else if(range === 'ytd') cutoff = new Date(Date.UTC(lastDate.getUTCFullYear(),0,1));
+  else if(range === 'ytd') cutoff = new Date(Date.UTC(last.getUTCFullYear(),0,1));
   else if(range === '1y') cutoff.setFullYear(cutoff.getFullYear()-1);
   else if(range === '5y') cutoff.setFullYear(cutoff.getFullYear()-5);
-  const cutoffTs = cutoff.getTime()/1000;
-  return points.filter(p=>p.t >= cutoffTs);
+  return cutoff.getTime()/1000;
+}
+
+// inRange: puntos dentro del periodo. base: último cierre en o antes de la fecha
+// de inicio (p.ej. para 1M: el cierre de hace un mes). series: base + inRange.
+function sliceRange(points, range){
+  if(!points.length) return { inRange:[], base:null, series:[] };
+  if(range === 'max') return { inRange:points, base:null, series:points };
+  // margen de 6 h: los cierres van sellados a medianoche local, y con el
+  // cambio de hora (verano/invierno) pueden desviarse 1 h respecto a la fecha límite
+  const cutoffTs = rangeCutoff(points, range) + 6*3600;
+  const inRange = points.filter(p=>p.t > cutoffTs);
+  const before = points.filter(p=>p.t <= cutoffTs);
+  const base = before.length ? before[before.length-1] : null;
+  return { inRange, base, series: base ? [base, ...inRange] : inRange };
+}
+
+const RANGE_LABELS = { '1w':'Última semana', '1mo':'Último mes', '6mo':'Últimos 6 meses',
+                       'ytd':'Lo que va de año', '1y':'Último año', '5y':'Últimos 5 años', 'max':'Desde el inicio' };
+
+function renderPeriodChange(series, range, curr){
+  const el = document.getElementById('periodChange');
+  if(series.length < 2){ el.style.display = 'none'; return; }
+  const start = series[0].v, end = series[series.length-1].v;
+  const diff = end - start;
+  const pct = (diff/start)*100;
+  const up = diff >= 0;
+  el.style.display = 'flex';
+  el.className = 'period-change ' + (up ? 'up' : 'down');
+  el.innerHTML =
+    `<span class="pc-label">${RANGE_LABELS[range]}</span>` +
+    `<span class="pc-values mono"><b>${up?'▲ +':'▼ −'}${fmtNumber(Math.abs(pct))} %</b>` +
+    `<span>${up?'+':'−'}${fmtNumber(Math.abs(diff)/curr.divisor)} ${curr.symbol}</span></span>`;
 }
 
 function drawChart(points, range, curr){
@@ -309,7 +355,7 @@ function drawChart(points, range, curr){
 function drawStreak(points, curr){
   const el = document.getElementById('streak');
   const tooltip = document.getElementById('streakTooltip');
-  const last = points.slice(-12);
+  const last = points.slice(-20);
   el.innerHTML = '';
   last.forEach((p,i)=>{
     const prev = i>0 ? last[i-1].v : p.v;
@@ -338,11 +384,12 @@ function drawStreak(points, curr){
   }
 }
 
-function renderStats(points, meta, curr){
+function renderStats(inRange, base, meta, curr){
   document.getElementById('stats').style.display = 'block';
-  const vals = points.map(p=>p.v);
+  const vals = inRange.map(p=>p.v);
   const high = Math.max(...vals), low = Math.min(...vals);
-  document.getElementById('sOpen').textContent = fmtNumber(points[0].v/curr.divisor)+' '+curr.symbol;
+  const start = (base || inRange[0]).v;
+  document.getElementById('sOpen').textContent = fmtNumber(start/curr.divisor)+' '+curr.symbol;
   document.getElementById('sPrev').textContent = meta.previousClose ? fmtNumber(meta.previousClose/curr.divisor)+' '+curr.symbol : '-';
   document.getElementById('sHigh').textContent = fmtNumber(high/curr.divisor)+' '+curr.symbol;
   document.getElementById('sLow').textContent = fmtNumber(low/curr.divisor)+' '+curr.symbol;
@@ -370,47 +417,50 @@ function renderHeader(meta, curr){
 
   const d = new Date(meta.regularMarketTime*1000);
   document.getElementById('asOf').textContent =
-    `VL del ${d.toLocaleDateString('es-ES')} · fuente: Yahoo Finance`;
+    `${currentAsset.kind === 'etf' ? 'Cierre del' : 'VL del'} ${d.toLocaleDateString('es-ES')} · fuente: Yahoo Finance`;
+}
+
+function paint(full, range){
+  const curr = currencyInfo(full.meta);
+  const { inRange, base, series } = sliceRange(full.points, range);
+  document.getElementById('loading').style.display = 'none';
+  drawChart(series, range, curr);
+  drawStreak(full.points, curr);
+  renderPeriodChange(series, range, curr);
+  renderStats(inRange, base, full.meta, curr);
+  renderHeader(full.meta, curr);
 }
 
 async function load(range, force=false){
   currentRange = range;
+  const seq = ++loadSeq;
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.dataset.range===range));
   document.getElementById('loading').style.display = 'block';
   document.getElementById('loading').textContent = 'Cargando datos…';
   document.getElementById('chartSvg').style.display = 'none';
+  document.getElementById('periodChange').style.display = 'none';
+  document.getElementById('stats').style.display = 'none';
   const old = document.getElementById('emptyMsg'); if(old) old.remove();
 
   try{
     if(force) delete dataCache[currentAsset.id];
     const full = await fetchAssetData(currentAsset.id);
-    const curr = currencyInfo(full.meta);
-    const points = filterRange(full.points, range);
-
-    document.getElementById('loading').style.display = 'none';
-    drawChart(points, range, curr);
-    drawStreak(full.points, curr);
-    renderStats(points, full.meta, curr);
-    renderHeader(full.meta, curr);
+    if(seq !== loadSeq) return; // el usuario ya cambió de fondo/periodo mientras cargaba
+    paint(full, range);
     document.getElementById('cacheNote').textContent =
       'Datos del ' + new Date(full.updated_at).toLocaleString('es-ES');
   } catch(err){
+    if(seq !== loadSeq) return;
     console.error(err);
     const local = localStorage.getItem('ledger_data_'+currentAsset.id);
     if(local){
       const full = JSON.parse(local);
-      const curr = currencyInfo(full.meta);
-      const points = filterRange(full.points, range);
-      document.getElementById('loading').style.display = 'none';
-      drawChart(points, range, curr);
-      drawStreak(full.points, curr);
-      renderStats(points, full.meta, curr);
-      renderHeader(full.meta, curr);
+      paint(full, range);
       document.getElementById('cacheNote').textContent =
         '⚠ Sin conexión — datos guardados de ' + new Date(full.updated_at).toLocaleString('es-ES');
     } else {
       document.getElementById('loading').textContent =
-        'Aún no hay datos generados. Ve a la pestaña "Actions" de tu repo de GitHub y ejecuta el workflow manualmente (botón "Run workflow"), tarda ~30 segundos.';
+        'Aún no hay datos de este fondo. Ve a la pestaña "Actions" de tu repo de GitHub y ejecuta el workflow manualmente (botón "Run workflow"), tarda ~1 minuto.';
     }
   }
 }
