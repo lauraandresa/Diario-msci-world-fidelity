@@ -2,6 +2,8 @@
   "assets": [
     {
       "id": "msci_eur",
+      "short": "MSCI World",
+      "kind": "fund",
       "name": "Fidelity MSCI World Index Fund",
       "sub": "P-Acc EUR (sin cobertura de divisa)",
       "isin": "IE00BYX5NX33",
@@ -10,21 +12,27 @@
       "points": 2223
     },
     {
-      "id": "msci_eur_h",
-      "name": "Fidelity MSCI World Index Fund",
-      "sub": "P-Acc EUR (hedged / con cobertura)",
-      "isin": "IE00BYX5P602",
-      "ok": false,
-      "error": "sin datos en ning\u00fan ticker candidato"
+      "id": "sp500_eur",
+      "short": "S&P 500",
+      "kind": "fund",
+      "name": "Fidelity S&P 500 Index Fund",
+      "sub": "P-Acc EUR",
+      "isin": "IE00BYX5MX67",
+      "ticker": "0P0001CLDM.F",
+      "ok": true,
+      "points": 2223
     },
     {
-      "id": "world_gbp",
-      "name": "Fidelity Index World Fund",
-      "sub": "P-Acc GBP",
-      "isin": "GB00BJS8SJ34",
-      "ok": false,
-      "error": "sin datos en ning\u00fan ticker candidato"
+      "id": "bug_eur",
+      "short": "BUG",
+      "kind": "etf",
+      "name": "Global X Cybersecurity UCITS ETF",
+      "sub": "USD Acc \u00b7 cotiza en EUR (Xetra)",
+      "isin": "IE00BMH5Y871",
+      "ticker": "BUG.DE",
+      "ok": true,
+      "points": 1297
     }
   ],
-  "updated_at": "2026-12-26T01:45:42.946777Z"
+  "updated_at": "2026-12-28T11:16:26.096463Z"
 }
