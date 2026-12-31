@@ -9,7 +9,7 @@
       "isin": "IE00BYX5NX33",
       "ticker": "0P0001CLDK.F",
       "ok": true,
-      "points": 2225
+      "points": 2226
     },
     {
       "id": "sp500_eur",
@@ -20,7 +20,7 @@
       "isin": "IE00BYX5MX67",
       "ticker": "0P0001CLDM.F",
       "ok": true,
-      "points": 2225
+      "points": 2226
     },
     {
       "id": "bug_eur",
@@ -31,8 +31,8 @@
       "isin": "IE00BMH5Y871",
       "ticker": "BUG.DE",
       "ok": true,
-      "points": 1299
+      "points": 1300
     }
   ],
-  "updated_at": "2026-12-31T01:56:36.085799Z"
+  "updated_at": "2026-12-31T22:38:00.633125Z"
 }
